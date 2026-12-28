@@ -1,9 +1,7 @@
 # HTTP2 client
 
-[![Greenkeeper badge](https://badges.greenkeeper.io/hisco/http2-client.svg)](https://greenkeeper.io/)
-
 [![NPM Version][npm-image]][npm-url]
-[![Build Status][travis-image]][travis-url]
+[![Build Status][ci-image]][ci-url]
 [![Known Vulnerabilities][snyk-image]][snyk-url]
 
 Drop-in replacement for Nodes http and https that transparently make http request to both http1 / http2 server.
@@ -96,6 +94,7 @@ However, you can always create different request manager with your specfic defau
     * keepH1IdentificationCacheFor `<number>` TTL time for identification results of http1.1. Default: 30000ms.
     * useHttp `<boolean>` Should enforce http socket.
     * useHttps `<boolean>` Should enforce https socket.
+    * useHostHeader `<boolean>` Send the `Host` header on http2. Default: `false`. See [Host header on http2](#host-header-on-http2).
 ```js
 //Use the default
 const {request} = require('http2-client');
@@ -160,12 +159,32 @@ req.end();
  * callback `<Function>`
  * Returns: `<ClientRequest>`
 
+### Host header on http2
+By default a `Host` header has no effect on http2: the server is asked for the host of the URL. With `useHostHeader: true` it is asked for the host in the header, the way Node does it on http1.1. The certificate must then match that host too, unless you set `servername` on the request or its agent. Pass the header to `request()`. If it is changed later with `setHeader`, or is an IP address other than the one you connect to, the request fails with `ERR_HOST_NOT_VERIFIED`.
+```js
+https.get({
+  hostname: '10.0.0.5',
+  headers: { Host: 'shop.example.com' },
+  useHostHeader: true
+});
+```
+Set it on a request, or on an `HttpRequestManager` for all its requests. Leave it off if you forward headers from another request, because their `Host` belongs to a different server.
+
+## Upgrading to 1.4.0
+Certificates are now checked on http2 connections, the way they always were on http1.1. Requests to servers with a self-signed, expired or otherwise invalid certificate fail unless you pass its `ca` or `rejectUnauthorized: false`. See the [changelog](CHANGELOG.md) for all the options.
+
+An agent that opens its own connections, like a proxy agent or one that blocks private addresses, is now always used. Those requests go over http1.1.
+
+On http2, a `Host` header is still ignored and the host of the URL is used. Set [`useHostHeader`](#host-header-on-http2) to send it.
+
+If you don't read a response body, call `res.resume()`, same as in Node.
+
 ## How?
 `http2-client` implements 'Application-Layer Protocol Negotiation (ALPN)'.
 Which means it first creates TCP connection, after successful ALPN negotiation the supported protocol is known.
 
 If the supported protocol is http2.0 `http2-client` will re-use the same connection.
-After the http2.0 connection won't be used for `keepH2ConnectionFor` which defaults to 100 ms, it will be automatically closed.
+After the http2.0 connection won't be used for `keepH2ConnectionFor` which defaults to 1000 ms, it will be automatically closed.
 
 If the supported protocol is http1.x `http2-client` will only cache the identification result and not the actual socket for `keepH1IdentificationCacheFor` which defaults to 30000 ms.
 Any socket configuration is manged by the http agent.
@@ -178,7 +197,7 @@ If none is defined the node `globalAgent` will be used.
 
 [npm-image]: https://img.shields.io/npm/v/http2-client.svg
 [npm-url]: https://npmjs.org/package/http2-client
-[travis-image]: https://img.shields.io/travis/hisco/http2-client/master.svg?style=flat-square
-[travis-url]: https://travis-ci.org/hisco/http2-client
+[ci-image]: https://github.com/hisco/http2-client/actions/workflows/test.yml/badge.svg
+[ci-url]: https://github.com/hisco/http2-client/actions/workflows/test.yml
 [snyk-image]: https://snyk.io/test/github/hisco/http2-client/badge.svg?targetFile=package.json
 [snyk-url]: https://snyk.io/test/github/hisco/http2-client/badge.svg?targetFile=package.json
