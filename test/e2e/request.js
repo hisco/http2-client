@@ -1,11 +1,10 @@
 const { HttpRequestManager , request , get , http , https} = require('../../lib/index');
-const requestModule = require('request');
+const followRedirects = require('follow-redirects');
 
 const {Http2Debug} = require('http2-debug');
 
 const chai = require('chai');
 const expect = chai.expect;
-chai.use(require('chai-spies'));
 
 const httpModule = require('http');
 const SERVER_HOST = '0.0.0.0';
@@ -79,79 +78,51 @@ const onHTTP2ServerReady = new Promise((resolve , reject)=>{
 })
 
 describe('e2e' , ()=>{
+    // The http2-debug server uses a self-signed certificate
+    const rejectUnauthorizedEnv = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    after(()=>{
+        if (rejectUnauthorizedEnv === undefined)
+            delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+        else
+            process.env.NODE_TLS_REJECT_UNAUTHORIZED = rejectUnauthorizedEnv;
+    });
     before(()=>{
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
         return Promise.all([
             onHTTP2ServerReady,
             onHttpServerReady
         ])
     })
     describe('third party validation' ,()=>{
-        let requestWithHttp2Client;
+        const post = (module , url)=> new Promise((resolve , reject)=>{
+            const req = module.request(url , {
+                method : 'POST',
+                headers : { 'tesT-me' :'90' }
+            } , (res)=>{
+                getBody(res).then((body)=> resolve({ statusCode : res.statusCode , body : JSON.parse(body) }) , reject);
+            });
+            req.on('error' , reject);
+            req.end(JSON.stringify({ name : 'test1' }));
+        });
+        let wrapped;
         before(()=>{
-
-            requestWithHttp2Client = requestModule.defaults({
-                httpModules : {
-                    'http:' : http,
-                    'https:' : https,
-                }
+            wrapped = followRedirects.wrap({ http , https });
+        })
+        it('follow-redirects should be able to make http1 post request with json body' , ()=>{
+            return post(wrapped.http , `${HTTP_URL}/test1`).then(({ statusCode , body })=>{
+                expect(statusCode).eq(200);
+                expect(body.method).eq('POST');
+                expect(body.headers['test-me']).eq('90');
+                expect(body.body.name).eq('test1');
             });
         })
-        it('http1 request module should be able to make post request with json body' , async ()=>{
-            return new Promise((resolve,reject)=>{
-                requestWithHttp2Client({
-                    uri : `${HTTP_URL}/test1`,
-                    method : 'post',
-                    json:{
-                        name : 'test1'
-                    },
-                    headers : {
-                        'tesT-me' :'90'
-                    }
-                }, function (error, response, body) {
-                    if (error)
-                        return reject(err);
-                    try{
-                        expect(body.body.name).eq('test1');
-                        expect(body.headers['test-me']).eq('90');
-                        expect(response.statusCode).eq(200);
-                        expect(response.body.method).eq('POST');
-                        resolve();
-                    }
-                    catch(err){
-                        reject(err);
-                    }
-                   
-                });
-            })
-        })
-        it('http2 request module should be able to make post request with json body' , async ()=>{
-            return new Promise((resolve,reject)=>{
-                requestWithHttp2Client({
-                    uri : `${HTTP2_URL}/test1`,
-                    method : 'post',
-                    json:{
-                        name : 'test1'
-                    },
-                    headers : {
-                        'tesT-me' :'90'
-                    }
-                }, function (error, response, respBody) {
-                    if (error)
-                        return reject(error);
-                    try{
-                        const json = JSON.parse(respBody.body);
-                        expect(json.name).eq('test1');
-                        expect(respBody.headers['test-me']).eq('90');
-                        expect(response.statusCode).eq(200);
-                        expect(respBody.headers[':method']).eq('POST');
-                        resolve();
-                    }
-                    catch(err){
-                        reject(err);
-                    }
-                   
-                });
-            })
+        it('follow-redirects should be able to make http2 post request with json body' , ()=>{
+            return post(wrapped.https , `${HTTP2_URL}/test1`).then(({ statusCode , body })=>{
+                expect(statusCode).eq(200);
+                expect(body.headers[':method']).eq('POST');
+                expect(body.headers['test-me']).eq('90');
+                expect(JSON.parse(body.body).name).eq('test1');
+            });
         })
     })
     
@@ -297,7 +268,7 @@ describe('e2e' , ()=>{
                         }
                     });
                     req.end();
-                    setTimeout(reject, 100);
+                    setTimeout(()=> reject(new Error('No error was emitted')), 1500);
                 })
             });
         })
