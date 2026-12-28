@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+### Fixed
+
+- `https.get({ hostname, agent })` without a `protocol` failed with `https-proxy-agent` and `socks-proxy-agent`, and hung with `proxy-agent`.
+
 ## 1.4.0
 
 ### Security

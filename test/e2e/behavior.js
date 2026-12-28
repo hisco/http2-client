@@ -186,6 +186,23 @@ const code = (promise) => promise.then((res) => `status ${res.statusCode}`, (err
           expect(opened).eq(server.connections);
         });
       });
+      it('is asked for https even if it says http, like the agents built on agent-base', () => {
+        class ProxyAgent extends nodeHttps.Agent {
+          get protocol() {
+            return new Error().stack.includes('https.js') || new Error().stack.includes('node:https') ? 'https:' : 'http:';
+          }
+          set protocol(value) {}
+          get defaultPort() {
+            return this.protocol === 'https:' ? 443 : 80;
+          }
+          set defaultPort(value) {}
+        }
+        const req = https.request({ hostname: 'localhost', agent: new ProxyAgent() });
+        req.on('error', () => {});
+        req.destroy();
+        expect([req.protocol, req._options.port]).deep.eq(['https:', 443]);
+        return code(send(https, options({ agent: new ProxyAgent() }))).then((result) => expect(result).eq('status 200'));
+      });
       it('can refuse a connection', () => {
         const agent = new nodeHttps.Agent();
         agent.createConnection = () => { throw Object.assign(new Error('private address'), { code: 'BLOCKED' }); };
